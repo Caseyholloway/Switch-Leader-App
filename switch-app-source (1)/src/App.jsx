@@ -391,8 +391,6 @@ export default function SwitchLeaderApp() {
   const [adminLogin, setAdminLogin] = useState(false);
   const [adminCode, setAdminCode] = useState("");
   const [adminError, setAdminError] = useState("");
-  const [reconnectPhone, setReconnectPhone] = useState("");
-  const [reconnectError, setReconnectError] = useState("");
   const [showAddHome, setShowAddHome] = useState(false);
   const [viewingImage, setViewingImage] = useState(null);
   const [eventDetail, setEventDetail] = useState(null);
@@ -531,6 +529,22 @@ export default function SwitchLeaderApp() {
       grade: isSmallGroup ? gradeText || "" : null,
       groupName: isSmallGroup ? groupNameText || "" : "",
     };
+  }
+
+  function exportAllData() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      roster, students, smallGroups, posts, prayerRequests, celebrations, announcements, eventGuides,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `switch-app-backup-${todayISO()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   function runImportLeaders() {
@@ -744,11 +758,14 @@ export default function SwitchLeaderApp() {
   }, [smallGroups, checkedStorage]);
 
   function findByPhone(phone) {
+    const normalize = (p) => (p || "").replace(/\D/g, "");
+    const target = normalize(phone);
+    if (!target) return undefined;
     const all = [
       ...roster.leadership.map((p) => ({ ...p, listId: "leadership" })),
       ...roster.switch.map((p) => ({ ...p, listId: "switch" })),
     ];
-    return all.find((p) => p.phone && phone && p.phone.trim() === phone.trim());
+    return all.find((p) => normalize(p.phone) === target);
   }
 
   function reconnectDevice(phone) {
@@ -851,11 +868,16 @@ export default function SwitchLeaderApp() {
   const stepIndex = steps.indexOf(screen);
 
   function next() {
-    if (screen === "welcome") {
-      if (!form.name.trim() || !form.phone.trim()) {
-        setError("Enter your name and phone number first.");
+    if (screen === "welcome" && !adminLogin) {
+      if (!form.phone.trim()) {
+        setError("Enter your phone number first.");
         return;
       }
+      setError("");
+      const matched = reconnectDevice(form.phone);
+      if (matched) return; // reconnectDevice already moved to the app
+      setScreen("profile");
+      return;
     }
     if (screen === "profile" && !form.team) {
       setError("Pick a team to continue.");
@@ -903,30 +925,15 @@ export default function SwitchLeaderApp() {
 
           {screen !== "done" && screen !== "reconnect" && !(screen === "welcome" && adminLogin) && <StepDots />}
 
-          {screen === "reconnect" && (
-            <>
-              <button onClick={() => setScreen("welcome")} style={{
-                background: "none", border: "none", color: MUTED, fontSize: 13, cursor: "pointer",
-                display: "flex", alignItems: "center", gap: 4, fontFamily: "inherit", padding: 0, marginBottom: 14,
-              }}><ArrowLeft size={14} /> Back</button>
-              <h1 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 20, fontWeight: 600, color: INK, margin: "0 0 8px" }}>
-                Reconnect with your phone
-              </h1>
-              <p style={{ fontSize: 13, color: MUTED, margin: "0 0 18px" }}>
-                Enter the phone number you used when you signed up, and we'll pull up your profile.
-              </p>
-              <TextField label="Phone number" value={reconnectPhone} onChange={setReconnectPhone} placeholder="(555) 010-0182" type="tel" />
-              {reconnectError && <div style={{ color: CORAL, fontSize: 13, margin: "-8px 0 12px" }}>{reconnectError}</div>}
-            </>
-          )}
-
           {screen === "welcome" && !adminLogin && (
             <>
               <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", color: MUTED, marginBottom: 8 }}>WELCOME</div>
               <h1 style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 26, fontWeight: 700, color: INK, margin: "0 0 20px" }}>
-                Let's get you set up.
+                What's your phone number?
               </h1>
-              <TextField label="Your name" value={form.name} onChange={set("name")} placeholder="First and last name" />
+              <p style={{ fontSize: 13, color: MUTED, margin: "-12px 0 18px" }}>
+                Already got a profile? We'll pull it right up. First time here? We'll get you set up.
+              </p>
               <TextField label="Phone number" value={form.phone} onChange={set("phone")} placeholder="(405) 555-1234" type="tel" />
             </>
           )}
@@ -1037,9 +1044,8 @@ export default function SwitchLeaderApp() {
           <div style={{ marginTop: "auto", paddingTop: 12 }}>
             <PrimaryButton
               disabled={
-                screen === "welcome" && !adminLogin ? !(form.name.trim() && form.phone.trim())
+                screen === "welcome" && !adminLogin ? !form.phone.trim()
                 : screen === "profile" ? !(form.team && form.month && form.day && ((form.team !== "small-group-guys" && form.team !== "small-group-girls") || form.grade) && (form.team !== "leadership" || form.leadershipRole))
-                : screen === "reconnect" ? !reconnectPhone.trim()
                 : false
               }
               onClick={
@@ -1054,23 +1060,14 @@ export default function SwitchLeaderApp() {
                     setScreen("app");
                     setTab("teams");
                   }
-                : screen === "reconnect" ? () => {
-                    if (!reconnectPhone.trim()) { setReconnectError("Enter your phone number."); return; }
-                    const ok = reconnectDevice(reconnectPhone);
-                    if (!ok) setReconnectError("We couldn't find that number. Try leader orientation instead.");
-                  }
                 : next
               }>
-              {screen === "done" ? "Start using the app" : screen === "reconnect" ? "Find my profile" : screen === "welcome" && adminLogin ? "Sign in" : "Continue"}
+              {screen === "done" ? "Start using the app" : screen === "welcome" && adminLogin ? "Sign in" : "Continue"}
             </PrimaryButton>
           </div>
 
           {screen === "welcome" && !adminLogin && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 22, textAlign: "center" }}>
-              <button onClick={() => { setScreen("reconnect"); setReconnectError(""); setReconnectPhone(""); }} style={{
-                background: "none", border: "none", color: INK, fontWeight: 700, fontSize: 16,
-                textDecoration: "underline", cursor: "pointer", fontFamily: "inherit",
-              }}>Already set up? Reconnect with your phone ›</button>
               <button onClick={() => { setAdminLogin(true); setAdminError(""); }} style={{
                 background: "none", border: "none", color: MUTED, fontWeight: 600, fontSize: 14,
                 textDecoration: "underline", cursor: "pointer", fontFamily: "inherit",
@@ -1373,6 +1370,13 @@ export default function SwitchLeaderApp() {
           background: "none", border: "none", color: MUTED, fontSize: 12, textDecoration: "underline",
           cursor: "pointer", fontFamily: "inherit", padding: "10px 0 6px", display: "block",
         }}>Not you? Reset this device</button>
+
+        {isAdmin && (
+          <button onClick={exportAllData} style={{
+            background: "none", border: "none", color: MUTED, fontSize: 12, textDecoration: "underline",
+            cursor: "pointer", fontFamily: "inherit", padding: "10px 0 6px", display: "block",
+          }}>Download a full backup</button>
+        )}
 
         {isAdmin && !showImportLeaders && (
           <button onClick={() => { setShowImportLeaders(true); setImportResult(null); }} style={{
