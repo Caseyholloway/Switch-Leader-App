@@ -418,6 +418,30 @@ export default function SwitchLeaderApp() {
   const [showCombineNameStep, setShowCombineNameStep] = useState(false);
   const [combineName, setCombineName] = useState("");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [showImportLeaders, setShowImportLeaders] = useState(false);
+  const [importLeadersText, setImportLeadersText] = useState(
+    "Casey Holloway, 9188640250, Leadership Team\n" +
+    "Jared Walker, 5022912538, Leadership Team\n" +
+    "Brittney Smith, 9186362062, Leadership Team\n" +
+    "Miranda McDonald, 7023761854, Leadership Team\n" +
+    "Jared Heck, 3174305415, Leadership Team\n" +
+    "Laura Ortiz, 7167254049, Leadership Team\n" +
+    "Tina Robins, 9186984847, Host Team\n" +
+    "Tammy Shepherd, 9187402988, Host Team\n" +
+    "Natalie King, 9188129322, Host Team\n" +
+    "Jennifer Cox, 9187240721, Host Team\n" +
+    "Emily Richwine, 9188055933, Host Team\n" +
+    "Carisa Champion-Eiler, 7275106593, Host Team\n" +
+    "Alex Bisignani, 2057890789, Host Team\n" +
+    "Valerie White, 9182828624, Host Team\n" +
+    "Deb Ashley, 3033041289, Host Team\n" +
+    "Alexis Galbraith, 9183194959, Ops Team\n" +
+    "Courtney Taylor, 9186913978, Ops Team\n" +
+    "Michelle Akers, 4052693316, Ops Team\n" +
+    "Michelle King, 9182327982, Ops Team\n" +
+    "Robert Hert, 9185196886, Ops Team"
+  );
+  const [importResult, setImportResult] = useState(null);
   const [checkedStorage, setCheckedStorage] = useState(false);
   // Set right before applying a server-fetched update, so the matching save effect
   // knows to just cache it locally instead of re-broadcasting it back to the server.
@@ -459,6 +483,62 @@ export default function SwitchLeaderApp() {
       return copy;
     }
     return [...list, entry];
+  }
+
+  function parseImportLine(line) {
+    const [name, phoneRaw, teamText, gradeText, groupNameText] = line.split(",").map((s) => (s || "").trim());
+    if (!name || !phoneRaw || !teamText) return null;
+    const phone = phoneRaw.replace(/\D/g, "");
+    const team = TEAMS.find((t) => t.label.toLowerCase() === teamText.toLowerCase());
+    if (!team || !phone) return null;
+    const isSmallGroup = team.id === "small-group-guys" || team.id === "small-group-girls";
+    return {
+      name, phone, teamId: team.id,
+      grade: isSmallGroup ? gradeText || "" : null,
+      groupName: isSmallGroup ? groupNameText || "" : "",
+    };
+  }
+
+  function runImportLeaders() {
+    const lines = importLeadersText.split("\n").map((l) => l.trim()).filter(Boolean);
+    const parsedAll = lines.map((l) => ({ line: l, parsed: parseImportLine(l) }));
+    const skipped = parsedAll.filter((x) => !x.parsed).map((x) => x.line);
+    const parsed = parsedAll.map((x) => x.parsed).filter(Boolean);
+
+    let newRoster = { leadership: [...roster.leadership], switch: [...roster.switch] };
+    let newSmallGroups = [...smallGroups];
+
+    parsed.forEach((p) => {
+      let smallGroupId = null;
+      const isSmallGroup = p.teamId === "small-group-guys" || p.teamId === "small-group-girls";
+      if (isSmallGroup) {
+        const existing = newRoster.switch.find((x) => x.phone === p.phone && x.smallGroupId);
+        if (existing && existing.teamId === p.teamId && existing.grade === p.grade) {
+          smallGroupId = existing.smallGroupId;
+          if (p.groupName) {
+            newSmallGroups = newSmallGroups.map((sg) => (sg.id === smallGroupId ? { ...sg, name: p.groupName } : sg));
+          }
+        } else {
+          smallGroupId = `sg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          newSmallGroups.push({ id: smallGroupId, name: p.groupName || `${p.name.split(" ")[0]}'s Group`, teamId: p.teamId, grade: p.grade });
+        }
+      }
+      const entry = {
+        name: p.name, phone: p.phone, photo: null,
+        role: p.teamId === "leadership" ? "Leadership Team" : teamLabel(p.teamId),
+        teamId: p.teamId, grade: isSmallGroup ? p.grade : null, smallGroupId,
+        birthday: "—", started: "—", drink: "—", coffee: "—", snack: "—",
+      };
+      if (p.teamId === "leadership") {
+        newRoster = { ...newRoster, leadership: upsert(newRoster.leadership, entry) };
+      } else {
+        newRoster = { ...newRoster, switch: upsert(newRoster.switch, entry) };
+      }
+    });
+
+    setRoster(newRoster);
+    setSmallGroups(newSmallGroups);
+    setImportResult({ added: parsed.length, skipped });
   }
 
   function removeFromRoster(person, listKey) {
@@ -524,18 +604,19 @@ export default function SwitchLeaderApp() {
       ]);
       const now = Date.now();
       const recent = (writtenAtRef) => now - writtenAtRef.current < RECENT_WRITE_GUARD_MS;
-      // Unlike the very first load, we no longer require "real content" here — by this point
-      // the device has already synced once, so an empty result is trusted as a genuine delete,
-      // not mistaken for "the backend just isn't ready yet." The recent-write guard above is
-      // what actually protects against overwriting a change this device just made itself.
-      if (r !== undefined && !recent(rosterWrittenAt)) { skipRosterSync.current = true; setRoster(r || { leadership: [], switch: [] }); }
-      if (s !== undefined && !recent(studentsWrittenAt)) { skipStudentsSync.current = true; setStudents(s || []); }
+      // Roster, students, small groups, and leader guides are never trusted empty from a
+      // background check-in — an empty result for these almost always means a sync hiccup,
+      // not a real mass-deletion, and the cost of being wrong (wiping real people) is too high.
+      if (hasContent(r) && !recent(rosterWrittenAt)) { skipRosterSync.current = true; setRoster(r); }
+      if (hasContent(s) && !recent(studentsWrittenAt)) { skipStudentsSync.current = true; setStudents(s); }
+      if (hasContent(sg) && !recent(smallGroupsWrittenAt)) { skipSmallGroupsSync.current = true; setSmallGroups(sg); }
+      if (hasContent(eg) && !recent(eventGuidesWrittenAt)) { skipEventGuidesSync.current = true; setEventGuides(eg); }
+      // Chat-style feeds DO trust an empty result here, once the device has already synced once —
+      // deleting everything in a feed is a normal, expected outcome, not a sign something broke.
       if (p !== undefined && !recent(postsWrittenAt)) { skipPostsSync.current = true; setPosts(p || []); }
       if (pr !== undefined && !recent(prayerWrittenAt)) { skipPrayerSync.current = true; setPrayerRequests(pr || []); }
       if (c !== undefined && !recent(celebrationsWrittenAt)) { skipCelebrationsSync.current = true; setCelebrations(c || []); }
       if (a !== undefined && !recent(announcementsWrittenAt)) { skipAnnouncementsSync.current = true; setAnnouncements(a || []); }
-      if (eg !== undefined && !recent(eventGuidesWrittenAt)) { skipEventGuidesSync.current = true; setEventGuides(eg || {}); }
-      if (sg !== undefined && !recent(smallGroupsWrittenAt)) { skipSmallGroupsSync.current = true; setSmallGroups(sg || []); }
     }, 20000);
     return () => clearInterval(interval);
   }, [checkedStorage]);
@@ -1258,6 +1339,48 @@ export default function SwitchLeaderApp() {
           background: "none", border: "none", color: MUTED, fontSize: 12, textDecoration: "underline",
           cursor: "pointer", fontFamily: "inherit", padding: "10px 0 6px", display: "block",
         }}>Not you? Reset this device</button>
+
+        {isAdmin && !showImportLeaders && (
+          <button onClick={() => { setShowImportLeaders(true); setImportResult(null); }} style={{
+            background: "none", border: "none", color: MUTED, fontSize: 12, textDecoration: "underline",
+            cursor: "pointer", fontFamily: "inherit", padding: "10px 0 6px", display: "block",
+          }}>Import leaders from a list</button>
+        )}
+        {isAdmin && showImportLeaders && (
+          <Card>
+            <div style={{ fontWeight: 700, color: INK, marginBottom: 6 }}>Import leaders</div>
+            <div style={{ fontSize: 12, color: MUTED, marginBottom: 10, lineHeight: 1.5 }}>
+              One leader per line: Name, Phone, Team — and for small group leaders only, add Grade and Group Name too.
+              Team must match exactly: Leadership Team, Host Team, Ops Team, Cover 2, Tech Team, Boys Small Group Leader, Girls Small Group Leader.
+              Importing someone who's already on the roster (matched by phone) just updates them — it won't create a duplicate.
+            </div>
+            <textarea value={importLeadersText} onChange={(e) => setImportLeadersText(e.target.value)} rows={10} style={{
+              width: "100%", background: PAPER, border: `1px solid ${INK}22`, borderRadius: 10, color: INK,
+              fontSize: 12, fontFamily: "monospace", padding: 10, marginBottom: 12, resize: "vertical",
+            }} />
+            {importResult && (
+              <div style={{ fontSize: 13, color: ATTEND_GREEN, fontWeight: 600, marginBottom: 10 }}>
+                Added/updated {importResult.added} leader{importResult.added !== 1 ? "s" : ""}.
+                {importResult.skipped.length > 0 && (
+                  <div style={{ color: CORAL, fontWeight: 600, marginTop: 6 }}>
+                    Couldn't read {importResult.skipped.length} line{importResult.skipped.length !== 1 ? "s" : ""} — check the team name is spelled exactly right:
+                    {importResult.skipped.map((l, i) => <div key={i} style={{ fontWeight: 400, fontSize: 12, marginTop: 2 }}>{l}</div>)}
+                  </div>
+                )}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 10 }}>
+              <button onClick={() => { setShowImportLeaders(false); setImportResult(null); }} style={{
+                flex: 1, padding: "12px 0", borderRadius: 12, border: `1px solid ${INK}33`,
+                background: "none", color: INK, fontWeight: 600, fontFamily: "inherit", cursor: "pointer",
+              }}>Close</button>
+              <button onClick={runImportLeaders} style={{
+                flex: 1, padding: "12px 0", borderRadius: 12, border: "none",
+                background: EMBER, color: EMBER_TEXT, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
+              }}>Import</button>
+            </div>
+          </Card>
+        )}
 
         {isAdmin && !confirmClearAll && (
           <button onClick={() => setConfirmClearAll(true)} style={{
