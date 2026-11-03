@@ -439,7 +439,41 @@ export default function SwitchLeaderApp() {
     "Courtney Taylor, 9186913978, Ops Team\n" +
     "Michelle Akers, 4052693316, Ops Team\n" +
     "Michelle King, 9182327982, Ops Team\n" +
-    "Robert Hert, 9185196886, Ops Team"
+    "Robert Hert, 9185196886, Ops Team\n" +
+    "Mike Haskins, 9188829430, Boys Small Group Leader, 6th Grade\n" +
+    "Cannon Marth, 9183575433, Boys Small Group Leader, 6th Grade\n" +
+    "Josh Burrus, 9185503155, Boys Small Group Leader, 7th Grade\n" +
+    "Tyler Hosier, 4056974054, Boys Small Group Leader, 7th Grade\n" +
+    "Trey Powell, 5804023175, Boys Small Group Leader, 7th Grade\n" +
+    "Michael Robles, 9188051967, Boys Small Group Leader, 7th Grade\n" +
+    "Kayden Depew, 3378880398, Boys Small Group Leader, 7th Grade\n" +
+    "Logan Bridgeman, 5398326619, Boys Small Group Leader, 7th Grade\n" +
+    "Karl Stone, 5392387799, Boys Small Group Leader, 8th Grade\n" +
+    "Beau Ortiz, 9186373125, Boys Small Group Leader, 8th Grade\n" +
+    "Gracie Salyers, 9186008776, Girls Small Group Leader, 6th Grade\n" +
+    "Madison Stokes, 6198797477, Girls Small Group Leader, 6th Grade\n" +
+    "Emma Franco, 9187706144, Girls Small Group Leader, 7th Grade\n" +
+    "Kate Woodhouse, 9132584449, Girls Small Group Leader, 7th Grade\n" +
+    "Christy North, 9183696171, Girls Small Group Leader, 7th Grade\n" +
+    "Molly Hardaway, 4052499608, Girls Small Group Leader, 7th Grade\n" +
+    "Michelle Hudson, 9189957696, Girls Small Group Leader, 8th Grade\n" +
+    "Rayln Scarbrough, 9189518884, Girls Small Group Leader, 9th Grade\n" +
+    "Bethanie Tyson, 9187100134, Girls Small Group Leader, 9th Grade\n" +
+    "Addy Gleckler, 4029835050, Girls Small Group Leader, 7th Grade\n" +
+    "Abby Deslatte, 8329220457, Girls Small Group Leader, 9th Grade\n" +
+    "Lisa Manns, 9183828126, Girls Small Group Leader, 8th Grade\n" +
+    "Julian Tyson, 9187798841, Boys Small Group Leader, 9th Grade\n" +
+    "Todd Humphrey, 9188104492, Boys Small Group Leader, 9th Grade\n" +
+    "Maurice McMullen, 9189048999, Boys Small Group Leader, 9th Grade\n" +
+    "Noah Jones, 9186457341, Boys Small Group Leader, 11th Grade\n" +
+    "Craig Cook, 9182315635, Boys Small Group Leader, 11th Grade\n" +
+    "Billy Duncan, 9186947929, Boys Small Group Leader, 12th Grade\n" +
+    "Kaitlin Westhoff, 9187041505, Girls Small Group Leader, 10th Grade\n" +
+    "Elizabeth Dilldine, 9186716270, Girls Small Group Leader, 10th Grade\n" +
+    "Kelsie Norvell, 9183971919, Girls Small Group Leader, 11th Grade\n" +
+    "Abbie Owens, 5016729830, Girls Small Group Leader, 12th Grade\n" +
+    "Maggie Schoeling, 8173070994, Girls Small Group Leader, 12th Grade\n" +
+    "Mads Bisignani, 5712717445, Girls Small Group Leader, 12th Grade"
   );
   const [importResult, setImportResult] = useState(null);
   const [checkedStorage, setCheckedStorage] = useState(false);
