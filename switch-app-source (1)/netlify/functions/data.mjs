@@ -10,6 +10,7 @@ const ALLOWED_KEYS = new Set([
   "announcements",
   "smallGroups",
   "eventGuides",
+  "schedule",
 ]);
 
 const CORS_HEADERS = {
