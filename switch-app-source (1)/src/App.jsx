@@ -387,6 +387,7 @@ export default function SwitchLeaderApp() {
   const [celebrationDraft, setCelebrationDraft] = useState("");
   const [celebrations, setCelebrations] = useState(CELEBRATIONS);
   const [smallGroups, setSmallGroups] = useState(SEED_SMALL_GROUPS);
+  const [schedule, setSchedule] = useState(SCHEDULE);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminLogin, setAdminLogin] = useState(false);
   const [adminCode, setAdminCode] = useState("");
@@ -394,6 +395,10 @@ export default function SwitchLeaderApp() {
   const [showAddHome, setShowAddHome] = useState(false);
   const [viewingImage, setViewingImage] = useState(null);
   const [eventDetail, setEventDetail] = useState(null);
+  const [editingEvent, setEditingEvent] = useState(false);
+  const [addingEvent, setAddingEvent] = useState(false);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState(false);
+  const [eventDraft, setEventDraft] = useState({ title: "", date: "", time: "", note: "" });
   const [eventGuides, setEventGuides] = useState({});
   const [announcements, setAnnouncements] = useState([
     { body: "Welcome to the new Switch Leader app! Check here for anything urgent leadership needs you to know.", time: "1d ago" },
@@ -484,6 +489,7 @@ export default function SwitchLeaderApp() {
   const skipCelebrationsSync = useRef(false);
   const skipSmallGroupsSync = useRef(false);
   const skipEventGuidesSync = useRef(false);
+  const skipScheduleSync = useRef(false);
   // Tracks when this device last pushed its own change for each dataset, so a
   // background check-in that happens right after can be ignored if it looks
   // like it might be a split-second-stale copy of the shared storage.
@@ -495,6 +501,7 @@ export default function SwitchLeaderApp() {
   const announcementsWrittenAt = useRef(0);
   const smallGroupsWrittenAt = useRef(0);
   const eventGuidesWrittenAt = useRef(0);
+  const scheduleWrittenAt = useRef(0);
   const RECENT_WRITE_GUARD_MS = 30000;
   const skipAnnouncementsSync = useRef(false);
   const [roster, setRoster] = useState({
@@ -619,6 +626,8 @@ export default function SwitchLeaderApp() {
       if (savedCelebrations) setCelebrations(JSON.parse(savedCelebrations));
       const savedSmallGroups = window.localStorage.getItem("switchSmallGroups");
       if (savedSmallGroups) setSmallGroups(JSON.parse(savedSmallGroups));
+      const savedSchedule = window.localStorage.getItem("switchSchedule");
+      if (savedSchedule) setSchedule(JSON.parse(savedSchedule));
     } catch (e) {
       // storage unavailable — just start at onboarding with seed data
     }
@@ -626,9 +635,9 @@ export default function SwitchLeaderApp() {
     // Pull the shared, server-side copy if it's available (once the backend is deployed).
     // Falls back to whatever was just loaded from this device if the server has nothing yet.
     (async () => {
-      const [r, s, p, pr, c, a, sg, eg] = await Promise.all([
+      const [r, s, p, pr, c, a, sg, eg, sc] = await Promise.all([
         apiGet("roster"), apiGet("students"), apiGet("posts"),
-        apiGet("prayerRequests"), apiGet("celebrations"), apiGet("announcements"), apiGet("smallGroups"), apiGet("eventGuides"),
+        apiGet("prayerRequests"), apiGet("celebrations"), apiGet("announcements"), apiGet("smallGroups"), apiGet("eventGuides"), apiGet("schedule"),
       ]);
       if (hasContent(r)) { skipRosterSync.current = true; setRoster(r); }
       if (hasContent(s)) { skipStudentsSync.current = true; setStudents(s); }
@@ -638,6 +647,7 @@ export default function SwitchLeaderApp() {
       if (hasContent(a)) { skipAnnouncementsSync.current = true; setAnnouncements(a); }
       if (hasContent(sg)) { skipSmallGroupsSync.current = true; setSmallGroups(sg); }
       if (hasContent(eg)) { skipEventGuidesSync.current = true; setEventGuides(eg); }
+      if (hasContent(sc)) { skipScheduleSync.current = true; setSchedule(sc); }
       setCheckedStorage(true);
     })();
   }, []);
@@ -646,19 +656,20 @@ export default function SwitchLeaderApp() {
   useEffect(() => {
     if (!checkedStorage) return;
     const interval = setInterval(async () => {
-      const [r, s, p, pr, c, a, sg, eg] = await Promise.all([
+      const [r, s, p, pr, c, a, sg, eg, sc] = await Promise.all([
         apiGet("roster"), apiGet("students"), apiGet("posts"),
-        apiGet("prayerRequests"), apiGet("celebrations"), apiGet("announcements"), apiGet("smallGroups"), apiGet("eventGuides"),
+        apiGet("prayerRequests"), apiGet("celebrations"), apiGet("announcements"), apiGet("smallGroups"), apiGet("eventGuides"), apiGet("schedule"),
       ]);
       const now = Date.now();
       const recent = (writtenAtRef) => now - writtenAtRef.current < RECENT_WRITE_GUARD_MS;
-      // Roster, students, small groups, and leader guides are never trusted empty from a
+      // Roster, students, small groups, schedule, and leader guides are never trusted empty from a
       // background check-in — an empty result for these almost always means a sync hiccup,
-      // not a real mass-deletion, and the cost of being wrong (wiping real people) is too high.
+      // not a real mass-deletion, and the cost of being wrong (wiping real data) is too high.
       if (hasContent(r) && !recent(rosterWrittenAt)) { skipRosterSync.current = true; setRoster(r); }
       if (hasContent(s) && !recent(studentsWrittenAt)) { skipStudentsSync.current = true; setStudents(s); }
       if (hasContent(sg) && !recent(smallGroupsWrittenAt)) { skipSmallGroupsSync.current = true; setSmallGroups(sg); }
       if (hasContent(eg) && !recent(eventGuidesWrittenAt)) { skipEventGuidesSync.current = true; setEventGuides(eg); }
+      if (hasContent(sc) && !recent(scheduleWrittenAt)) { skipScheduleSync.current = true; setSchedule(sc); }
       // Chat-style feeds DO trust an empty result here, once the device has already synced once —
       // deleting everything in a feed is a normal, expected outcome, not a sign something broke.
       if (p !== undefined && !recent(postsWrittenAt)) { skipPostsSync.current = true; setPosts(p || []); }
@@ -756,6 +767,16 @@ export default function SwitchLeaderApp() {
     smallGroupsWrittenAt.current = Date.now();
     apiSet("smallGroups", smallGroups);
   }, [smallGroups, checkedStorage]);
+
+  useEffect(() => {
+    if (!checkedStorage) return;
+    try {
+      window.localStorage.setItem("switchSchedule", JSON.stringify(schedule));
+    } catch (e) {}
+    if (skipScheduleSync.current) { skipScheduleSync.current = false; return; }
+    scheduleWrittenAt.current = Date.now();
+    apiSet("schedule", schedule);
+  }, [schedule, checkedStorage]);
 
   function findByPhone(phone) {
     const normalize = (p) => (p || "").replace(/\D/g, "");
@@ -1085,7 +1106,7 @@ export default function SwitchLeaderApp() {
   function TabButton({ id, icon: Icon, label }) {
     const active = tab === id;
     return (
-      <button onClick={() => { setTab(id); setTeamDetail(null); setStudentGroupDetail(null); setSelectedSmallGroupId(null); setCombiningGroups(false); setCombineSelection([]); setShowCombineNameStep(false); }} style={{
+      <button onClick={() => { setTab(id); setTeamDetail(null); setStudentGroupDetail(null); setSelectedSmallGroupId(null); setCombiningGroups(false); setCombineSelection([]); setShowCombineNameStep(false); setEventDetail(null); setEditingEvent(false); setAddingEvent(false); setConfirmDeleteEvent(false); }} style={{
         flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
         padding: "10px 0 8px", background: "none", border: "none", cursor: "pointer",
         color: active ? EMBER : `${INK}66`, fontFamily: "inherit", minWidth: 0,
@@ -1174,10 +1195,10 @@ export default function SwitchLeaderApp() {
 
     const thisMonthAnniversaries = anniversaryEntries.sort((a, b) => a.years - b.years);
 
-    const upcomingEvent = SCHEDULE.find((s) => {
+    const upcomingEvent = schedule.find((s) => {
       const d = parseScheduleDate(s.date, now.getFullYear());
       return d && d >= todayMidnight;
-    }) || SCHEDULE[SCHEDULE.length - 1];
+    }) || schedule[schedule.length - 1] || { title: "Nothing scheduled", date: "", time: "", note: "" };
 
     const allLeaderEntries = [...roster.leadership, ...roster.switch];
     const myEntry = allLeaderEntries.find((p) => p.phone && form.phone && p.phone === form.phone);
@@ -1497,23 +1518,120 @@ export default function SwitchLeaderApp() {
 
   function CalendarTab() {
     if (eventDetail) {
-      const event = SCHEDULE.find((s) => s.date === eventDetail);
+      const event = schedule.find((s) => s.date === eventDetail);
+      if (!event) {
+        return (
+          <div style={{ padding: "18px 18px 8px" }}>
+            <button onClick={() => setEventDetail(null)} style={{
+              background: "none", border: "none", color: MUTED, fontSize: 13, marginBottom: 12,
+              cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontFamily: "inherit", padding: 0,
+            }}><ArrowLeft size={14} /> Back</button>
+            <div style={{ fontSize: 14, color: MUTED }}>This event isn't on the schedule anymore.</div>
+          </div>
+        );
+      }
       const guides = eventGuides[eventDetail] || [];
       return (
         <div style={{ padding: "18px 18px 8px" }}>
-          <button onClick={() => setEventDetail(null)} style={{
+          <button onClick={() => { setEventDetail(null); setEditingEvent(false); setConfirmDeleteEvent(false); }} style={{
             background: "none", border: "none", color: MUTED, fontSize: 13, marginBottom: 12,
             cursor: "pointer", display: "flex", alignItems: "center", gap: 4, fontFamily: "inherit", padding: 0,
           }}><ArrowLeft size={14} /> Back</button>
 
-          <Card>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <div style={{ fontWeight: 700, color: INK, fontSize: 16 }}>{event.title}</div>
-              <div style={{ fontSize: 13, color: MUTED }}>{event.date}</div>
-            </div>
-            <div style={{ fontSize: 13, color: MUTED, marginTop: 2 }}>{event.time}</div>
-            <div style={{ fontSize: 13, color: INK, marginTop: 6 }}>{event.note}</div>
-          </Card>
+          {isAdmin && !editingEvent && (
+            <Card>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <div style={{ fontWeight: 700, color: INK, fontSize: 16 }}>{event.title}</div>
+                <div style={{ fontSize: 13, color: MUTED }}>{event.date}</div>
+              </div>
+              <div style={{ fontSize: 13, color: MUTED, marginTop: 2 }}>{event.time}</div>
+              <div style={{ fontSize: 13, color: INK, marginTop: 6 }}>{event.note}</div>
+              <div style={{ display: "flex", gap: 16, marginTop: 12 }}>
+                <button onClick={() => {
+                  setEventDraft({ title: event.title, date: event.date, time: event.time, note: event.note });
+                  setEditingEvent(true);
+                }} style={{
+                  background: "none", border: "none", color: INK, fontSize: 13, fontWeight: 600,
+                  cursor: "pointer", fontFamily: "inherit", padding: 0,
+                }}>Edit</button>
+                <button onClick={() => setConfirmDeleteEvent(true)} style={{
+                  background: "none", border: "none", color: CORAL, fontSize: 13, fontWeight: 600,
+                  cursor: "pointer", fontFamily: "inherit", padding: 0,
+                }}>Delete event</button>
+              </div>
+              {confirmDeleteEvent && (
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${INK}14` }}>
+                  <div style={{ fontSize: 13, color: INK, marginBottom: 10 }}>Delete this event? This also removes any leader guides attached to it.</div>
+                  <div style={{ display: "flex", gap: 10 }}>
+                    <button onClick={() => setConfirmDeleteEvent(false)} style={{
+                      flex: 1, padding: "10px 0", borderRadius: 10, border: `1px solid ${INK}33`,
+                      background: "none", color: INK, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit",
+                    }}>Cancel</button>
+                    <button onClick={() => {
+                      setSchedule((sch) => sch.filter((s) => s.date !== event.date));
+                      setEventGuides((eg) => {
+                        const copy = { ...eg };
+                        delete copy[event.date];
+                        return copy;
+                      });
+                      setConfirmDeleteEvent(false);
+                      setEventDetail(null);
+                    }} style={{
+                      flex: 1, padding: "10px 0", borderRadius: 10, border: "none",
+                      background: CORAL, color: "#fff", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit",
+                    }}>Delete</button>
+                  </div>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {isAdmin && editingEvent && (
+            <Card>
+              <TextField label="Title" value={eventDraft.title} onChange={(v) => setEventDraft((d) => ({ ...d, title: v }))} placeholder="e.g. Switch Night" />
+              <TextField label="Date (e.g. Sep 23)" value={eventDraft.date} onChange={(v) => setEventDraft((d) => ({ ...d, date: v }))} placeholder="Mon D" />
+              <TextField label="Time" value={eventDraft.time} onChange={(v) => setEventDraft((d) => ({ ...d, time: v }))} placeholder="e.g. 6:30 PM" />
+              <TextField label="Note" value={eventDraft.note} onChange={(v) => setEventDraft((d) => ({ ...d, note: v }))} placeholder="What's happening this night" />
+              <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
+                <button onClick={() => setEditingEvent(false)} style={{
+                  flex: 1, padding: "12px 0", borderRadius: 12, border: `1px solid ${INK}33`,
+                  background: "none", color: INK, fontWeight: 600, fontFamily: "inherit", cursor: "pointer",
+                }}>Cancel</button>
+                <button onClick={() => {
+                  const oldDate = event.date;
+                  const newDate = eventDraft.date.trim() || oldDate;
+                  setSchedule((sch) => sch.map((s) => (s.date === oldDate
+                    ? { title: eventDraft.title.trim() || s.title, date: newDate, time: eventDraft.time.trim(), note: eventDraft.note.trim() }
+                    : s)));
+                  if (newDate !== oldDate) {
+                    setEventGuides((eg) => {
+                      if (!eg[oldDate]) return eg;
+                      const copy = { ...eg };
+                      copy[newDate] = copy[oldDate];
+                      delete copy[oldDate];
+                      return copy;
+                    });
+                    setEventDetail(newDate);
+                  }
+                  setEditingEvent(false);
+                }} style={{
+                  flex: 1, padding: "12px 0", borderRadius: 12, border: "none",
+                  background: EMBER, color: EMBER_TEXT, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
+                }}>Save</button>
+              </div>
+            </Card>
+          )}
+
+          {!isAdmin && (
+            <Card>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <div style={{ fontWeight: 700, color: INK, fontSize: 16 }}>{event.title}</div>
+                <div style={{ fontSize: 13, color: MUTED }}>{event.date}</div>
+              </div>
+              <div style={{ fontSize: 13, color: MUTED, marginTop: 2 }}>{event.time}</div>
+              <div style={{ fontSize: 13, color: INK, marginTop: 6 }}>{event.note}</div>
+            </Card>
+          )}
 
           <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", color: MUTED, margin: "18px 0 10px" }}>
             LEADER GUIDES
@@ -1594,14 +1712,51 @@ export default function SwitchLeaderApp() {
     }
     const today = new Date();
     const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const upcomingSchedule = SCHEDULE.filter((s) => {
+    const upcomingSchedule = schedule.filter((s) => {
       const d = parseScheduleDate(s.date, today.getFullYear());
       return d && d >= todayMidnight;
     });
 
     return (
       <div style={{ padding: "18px 18px 8px" }}>
-        <div style={{ fontSize: 12, color: MUTED, marginBottom: 12 }}>Semester schedule</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+          <div style={{ fontSize: 12, color: MUTED }}>Semester schedule</div>
+          {isAdmin && !addingEvent && (
+            <button onClick={() => { setEventDraft({ title: "", date: "", time: "", note: "" }); setAddingEvent(true); }} style={{
+              background: "none", border: "none", color: INK, fontSize: 13, fontWeight: 600,
+              cursor: "pointer", fontFamily: "inherit", padding: 0,
+            }}>+ Add event</button>
+          )}
+        </div>
+
+        {isAdmin && addingEvent && (
+          <Card>
+            <TextField label="Title" value={eventDraft.title} onChange={(v) => setEventDraft((d) => ({ ...d, title: v }))} placeholder="e.g. Switch Night" />
+            <TextField label="Date (e.g. Sep 23)" value={eventDraft.date} onChange={(v) => setEventDraft((d) => ({ ...d, date: v }))} placeholder="Mon D" />
+            <TextField label="Time" value={eventDraft.time} onChange={(v) => setEventDraft((d) => ({ ...d, time: v }))} placeholder="e.g. 6:30 PM" />
+            <TextField label="Note" value={eventDraft.note} onChange={(v) => setEventDraft((d) => ({ ...d, note: v }))} placeholder="What's happening this night" />
+            <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
+              <button onClick={() => setAddingEvent(false)} style={{
+                flex: 1, padding: "12px 0", borderRadius: 12, border: `1px solid ${INK}33`,
+                background: "none", color: INK, fontWeight: 600, fontFamily: "inherit", cursor: "pointer",
+              }}>Cancel</button>
+              <button onClick={() => {
+                if (!eventDraft.date.trim()) return;
+                setSchedule((sch) => [...sch, {
+                  title: eventDraft.title.trim() || "Switch Night",
+                  date: eventDraft.date.trim(),
+                  time: eventDraft.time.trim(),
+                  note: eventDraft.note.trim(),
+                }]);
+                setAddingEvent(false);
+              }} style={{
+                flex: 1, padding: "12px 0", borderRadius: 12, border: "none",
+                background: EMBER, color: EMBER_TEXT, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
+              }}>Save</button>
+            </div>
+          </Card>
+        )}
+
         {upcomingSchedule.length === 0 && (
           <div style={{ fontSize: 13, color: MUTED }}>Nothing left on the schedule.</div>
         )}
